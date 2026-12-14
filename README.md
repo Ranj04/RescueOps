@@ -191,14 +191,14 @@ removed or replaced only in their gated migration phases.
 
 Requirements:
 
-- Python 3.12
-- Node.js 20
+- Python 3.12 (crewai does not support 3.14+)
+- Node.js 20.19+ or 22.12+
 - EdgeOne Makers model-gateway credentials
 
 Create the environment:
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
@@ -235,7 +235,8 @@ npm run dev
 Run tests:
 
 ```bash
-python3 -m pytest -q
+pip install pytest
+python -m pytest -q
 ```
 
 ## Two-track development
