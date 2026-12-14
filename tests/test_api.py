@@ -256,3 +256,15 @@ def test_concurrent_approval_of_same_run_is_rejected(monkeypatch):
         with server._RUNS_LOCK:
             server._APPROVING.discard("run-dup")
     assert response.status_code == 409
+
+
+def test_rate_limiter_does_not_keep_rejected_or_idle_clients() -> None:
+    limiter = server._SlidingWindowRateLimiter(
+        per_client_limit=5, per_client_window=60, global_limit=1, global_window=3600
+    )
+    assert limiter.check("first") is None
+    assert limiter.check("second") is not None
+    assert list(limiter._client_events) == ["first"]
+
+    limiter._drop_idle_clients(server.time.monotonic() + 120)
+    assert limiter._client_events == {}

@@ -31,7 +31,7 @@ import math
 import os
 import threading
 import time
-from collections import defaultdict, deque
+from collections import deque
 from pathlib import Path
 from typing import Dict, Literal, Optional
 
@@ -82,7 +82,7 @@ class _SlidingWindowRateLimiter:
         self.per_client_window = per_client_window
         self.global_limit = global_limit
         self.global_window = global_window
-        self._client_events: dict[str, deque[float]] = defaultdict(deque)
+        self._client_events: dict[str, deque[float]] = {}
         self._global_events: deque[float] = deque()
         self._lock = threading.Lock()
 
@@ -95,7 +95,9 @@ class _SlidingWindowRateLimiter:
         """Record an allowed request, or return the Retry-After seconds."""
         now = time.monotonic()
         with self._lock:
-            client_events = self._client_events[client]
+            if len(self._client_events) > 1024:
+                self._drop_idle_clients(now)
+            client_events = self._client_events.get(client, deque())
             self._prune(client_events, self.per_client_window, now)
             self._prune(self._global_events, self.global_window, now)
 
@@ -114,8 +116,17 @@ class _SlidingWindowRateLimiter:
                 return max(1, retry_after)
 
             client_events.append(now)
+            self._client_events[client] = client_events
             self._global_events.append(now)
             return None
+
+    def _drop_idle_clients(self, now: float) -> None:
+        """Forget clients with no requests inside the window (bounds memory)."""
+        for client in list(self._client_events):
+            events = self._client_events[client]
+            self._prune(events, self.per_client_window, now)
+            if not events:
+                del self._client_events[client]
 
     def clear(self) -> None:
         with self._lock:
