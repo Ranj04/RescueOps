@@ -234,6 +234,17 @@ def test_run_store_evicts_oldest_entry(monkeypatch) -> None:
         assert list(server._RUNS) == ["middle", "newest"]
 
 
+def test_run_store_evicts_resolved_runs_before_pending(monkeypatch) -> None:
+    monkeypatch.setattr(server, "_MAX_STORED_RUNS", 2)
+
+    server._store_run(_run_result("pending-old"))
+    server._store_run(_run_result("resolved", status="resolved"))
+    server._store_run(_run_result("pending-new"))
+
+    with server._RUNS_LOCK:
+        assert list(server._RUNS) == ["pending-old", "pending-new"]
+
+
 
 def test_concurrent_approval_of_same_run_is_rejected(monkeypatch):
     server._store_run(_run_result("run-dup"))

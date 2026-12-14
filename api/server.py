@@ -176,8 +176,13 @@ def _store_run(result: RunResult) -> None:
     with _RUNS_LOCK:
         _RUNS[result.run_id] = result
         while len(_RUNS) > _MAX_STORED_RUNS:
-            oldest_run_id = next(iter(_RUNS))
-            del _RUNS[oldest_run_id]
+            # Drop the oldest resolved run first so pending approvals survive;
+            # only when every stored run is pending does the oldest one go.
+            victim = next(
+                (rid for rid, run in _RUNS.items() if run.status != "awaiting_approval"),
+                next(iter(_RUNS)),
+            )
+            del _RUNS[victim]
 
 
 # ---------------------------------------------------------------------------
