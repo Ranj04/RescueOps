@@ -268,3 +268,23 @@ def test_rate_limiter_does_not_keep_rejected_or_idle_clients() -> None:
 
     limiter._drop_idle_clients(server.time.monotonic() + 120)
     assert limiter._client_events == {}
+
+
+def test_oversized_request_body_is_rejected_before_parsing() -> None:
+    response = client.post(
+        "/api/runs",
+        content=b'{"incident_id": "' + b"x" * (server._MAX_BODY_BYTES + 1) + b'"}',
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 413
+
+
+def test_chunked_oversized_request_body_is_rejected() -> None:
+    def chunks():
+        for _ in range(5):
+            yield b"x" * (server._MAX_BODY_BYTES // 4)
+
+    response = client.post(
+        "/api/runs", content=chunks(), headers={"Content-Type": "application/json"}
+    )
+    assert response.status_code == 413

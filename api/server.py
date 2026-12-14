@@ -64,6 +64,70 @@ if _CORS_ORIGINS:
     )
 
 
+_MAX_BODY_BYTES = 16 * 1024
+
+
+class _BodySizeLimit:
+    """Reject API request bodies over _MAX_BODY_BYTES before they are parsed.
+
+    The body is buffered up to the cap and replayed to the app, so chunked
+    requests without Content-Length are capped too.
+    """
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http" or not scope["path"].startswith("/api"):
+            await self.app(scope, receive, send)
+            return
+        for name, value in scope["headers"]:
+            if name == b"content-length" and (
+                not value.isdigit() or int(value) > _MAX_BODY_BYTES
+            ):
+                await self._reject(send)
+                return
+        chunks, size, more = [], 0, True
+        while more:
+            message = await receive()
+            if message["type"] != "http.request":
+                break
+            chunks.append(message.get("body", b""))
+            size += len(chunks[-1])
+            if size > _MAX_BODY_BYTES:
+                await self._reject(send)
+                return
+            more = message.get("more_body", False)
+        body, replayed = b"".join(chunks), False
+
+        async def replay():
+            nonlocal replayed
+            if replayed:
+                return await receive()
+            replayed = True
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        await self.app(scope, replay, send)
+
+    @staticmethod
+    async def _reject(send) -> None:
+        payload = b'{"detail":"Request body too large"}'
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(payload)).encode()),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": payload})
+
+
+app.add_middleware(_BodySizeLimit)
+
+
 def _positive_env_int(name: str, default: int) -> int:
     return max(1, int(os.environ.get(name, str(default))))
 
