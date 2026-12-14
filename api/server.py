@@ -147,6 +147,8 @@ _EVAL_SLOTS = threading.BoundedSemaphore(1)
 _RUNS: Dict[str, RunResult] = {}
 _RUNS_LOCK = threading.Lock()
 _MAX_STORED_RUNS = _positive_env_int("RESCUEOPS_MAX_STORED_RUNS", 200)
+# Run ids whose approval is being applied, so one pending decision runs once.
+_APPROVING: set[str] = set()
 
 
 def _client_host(request: Request) -> str:
@@ -267,19 +269,33 @@ def approve_run(run_id: str, req: ApproveRequest, request: Request) -> RunResult
         # Already resolved (e.g. the autonomous path) — nothing to approve.
         return result
 
-    if not _RUN_SLOTS.acquire(blocking=False):
-        raise HTTPException(status_code=429, detail="Pipeline concurrency limit reached")
-    decision = ApprovalDecision(
-        approved=req.approved, approver=req.approver, note=req.note
-    )
+    with _RUNS_LOCK:
+        if run_id in _APPROVING:
+            raise HTTPException(status_code=409, detail="Approval already in progress")
+        current = _RUNS.get(run_id)
+        if current is not None and current.status != "awaiting_approval":
+            # Another request resolved it after our first read.
+            return current
+        _APPROVING.add(run_id)
     try:
-        resolved = resume_after_approval(result, decision)
-    except LLMConfigurationError:
-        raise HTTPException(status_code=503, detail="Model gateway not configured")
+        if not _RUN_SLOTS.acquire(blocking=False):
+            raise HTTPException(
+                status_code=429, detail="Pipeline concurrency limit reached"
+            )
+        decision = ApprovalDecision(
+            approved=req.approved, approver=req.approver, note=req.note
+        )
+        try:
+            resolved = resume_after_approval(result, decision)
+        except LLMConfigurationError:
+            raise HTTPException(status_code=503, detail="Model gateway not configured")
+        finally:
+            _RUN_SLOTS.release()
+        _store_run(resolved)
+        return resolved
     finally:
-        _RUN_SLOTS.release()
-    _store_run(resolved)
-    return resolved
+        with _RUNS_LOCK:
+            _APPROVING.discard(run_id)
 
 
 @api.get("/runs/{run_id}", response_model=RunResult)

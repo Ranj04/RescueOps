@@ -233,3 +233,15 @@ def test_run_store_evicts_oldest_entry(monkeypatch) -> None:
     with server._RUNS_LOCK:
         assert list(server._RUNS) == ["middle", "newest"]
 
+
+
+def test_concurrent_approval_of_same_run_is_rejected(monkeypatch):
+    server._store_run(_run_result("run-dup"))
+    with server._RUNS_LOCK:
+        server._APPROVING.add("run-dup")
+    try:
+        response = client.post("/api/runs/run-dup/approve", json={"approved": True})
+    finally:
+        with server._RUNS_LOCK:
+            server._APPROVING.discard("run-dup")
+    assert response.status_code == 409
