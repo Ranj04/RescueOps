@@ -59,6 +59,12 @@ def _litellm_model(model: str) -> str:
 class GatewayLLM(LLM):
     """CrewAI LLM that switches a whole incident to fallback after one failure."""
 
+    def __new__(cls, *, model: str, **kwargs: Any) -> "GatewayLLM":
+        # crewai>=1.15's LLM factory routes every openai/* model, subclasses
+        # included, to its native OpenAI client, which would drop this class and
+        # its fallback circuit. Keep GatewayLLM on the LiteLLM path instead.
+        return super().__new__(cls, model=model, is_litellm=True, **kwargs)
+
     _fallback_llm: LLM = PrivateAttr()
     _primary_name: str = PrivateAttr()
     _fallback_name: str = PrivateAttr()
@@ -82,9 +88,10 @@ class GatewayLLM(LLM):
             "temperature": temperature,
             "max_retries": 0,
         }
-        super().__init__(model=model, **shared)
+        super().__init__(model=model, is_litellm=True, **shared)
         self._fallback_llm = LLM(
             model=_litellm_model(fallback_model),
+            is_litellm=True,
             **shared,
         )
         self._primary_name = primary_model
