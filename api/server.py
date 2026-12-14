@@ -273,7 +273,11 @@ def approve_run(run_id: str, req: ApproveRequest, request: Request) -> RunResult
         if run_id in _APPROVING:
             raise HTTPException(status_code=409, detail="Approval already in progress")
         current = _RUNS.get(run_id)
-        if current is not None and current.status != "awaiting_approval":
+        if current is None:
+            raise HTTPException(
+                status_code=404, detail=f"Unknown or expired run: {run_id}"
+            )
+        if current.status != "awaiting_approval":
             # Another request resolved it after our first read.
             return current
         _APPROVING.add(run_id)
@@ -286,7 +290,7 @@ def approve_run(run_id: str, req: ApproveRequest, request: Request) -> RunResult
             approved=req.approved, approver=req.approver, note=req.note
         )
         try:
-            resolved = resume_after_approval(result, decision)
+            resolved = resume_after_approval(current, decision)
         except LLMConfigurationError:
             raise HTTPException(status_code=503, detail="Model gateway not configured")
         finally:
