@@ -49,21 +49,6 @@ from schemas import ApprovalDecision, RunResult
 app = FastAPI(title="RescueOps API", version="1.0")
 api = APIRouter(prefix="/api")
 
-_CORS_ORIGINS = [
-    origin.strip()
-    for origin in os.environ.get("RESCUEOPS_CORS_ORIGINS", "").split(",")
-    if origin.strip()
-]
-if _CORS_ORIGINS:
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=_CORS_ORIGINS,
-        allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-
-
 _MAX_BODY_BYTES = 16 * 1024
 
 
@@ -83,7 +68,9 @@ class _BodySizeLimit:
             return
         for name, value in scope["headers"]:
             if name == b"content-length" and (
-                not value.isdigit() or int(value) > _MAX_BODY_BYTES
+                not value.isdigit()
+                or len(value) > 10
+                or int(value) > _MAX_BODY_BYTES
             ):
                 await self._reject(send)
                 return
@@ -126,6 +113,21 @@ class _BodySizeLimit:
 
 
 app.add_middleware(_BodySizeLimit)
+
+# Added after the body cap so CORS is the outer layer and 413s carry CORS headers.
+_CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get("RESCUEOPS_CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
+if _CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_CORS_ORIGINS,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 
 def _positive_env_int(name: str, default: int) -> int:

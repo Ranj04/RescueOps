@@ -303,3 +303,12 @@ def test_run_store_never_evicts_a_run_being_approved(monkeypatch) -> None:
     finally:
         with server._RUNS_LOCK:
             server._APPROVING.discard("approving")
+
+
+def test_huge_content_length_header_is_rejected_not_crashed() -> None:
+    response = client.post(
+        "/api/runs",
+        content=b"{}",
+        headers={"Content-Type": "application/json", "Content-Length": "9" * 5000},
+    )
+    assert response.status_code == 413
