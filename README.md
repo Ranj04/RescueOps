@@ -219,6 +219,9 @@ Never commit `.env` or paste the key into an issue, log, or chat.
 The run, approve and eval endpoints are rate limited per client and globally,
 with a cap on concurrent pipeline runs; over the limit they return 429. The
 optional `RESCUEOPS_*` settings in `.env.template` adjust the limits and CORS.
+Request bodies over 16 KiB get 413. The limits live in process memory, so they
+hold for the single uvicorn worker the Dockerfile starts; more workers or
+replicas each get their own budget.
 
 Run the current backend and frontend:
 
