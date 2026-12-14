@@ -3,6 +3,9 @@
 
 # Secrets
 .env
+.env.*
+!.env.example
+!.env.template
 
 # Agent/editor skills (installed via npx skills add; not project code)
 .agents/
@@ -18,3 +21,7 @@ venv/
 # Frontend
 frontend/node_modules/
 frontend/dist/
+
+# OS / logs
+.DS_Store
+*.log
