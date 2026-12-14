@@ -288,3 +288,18 @@ def test_chunked_oversized_request_body_is_rejected() -> None:
         "/api/runs", content=chunks(), headers={"Content-Type": "application/json"}
     )
     assert response.status_code == 413
+
+
+def test_run_store_never_evicts_a_run_being_approved(monkeypatch) -> None:
+    monkeypatch.setattr(server, "_MAX_STORED_RUNS", 2)
+    server._store_run(_run_result("approving"))
+    server._store_run(_run_result("pending"))
+    with server._RUNS_LOCK:
+        server._APPROVING.add("approving")
+    try:
+        server._store_run(_run_result("newest"))
+        with server._RUNS_LOCK:
+            assert list(server._RUNS) == ["approving", "newest"]
+    finally:
+        with server._RUNS_LOCK:
+            server._APPROVING.discard("approving")

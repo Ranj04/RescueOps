@@ -253,9 +253,13 @@ def _store_run(result: RunResult) -> None:
         while len(_RUNS) > _MAX_STORED_RUNS:
             # Drop the oldest resolved run first so pending approvals survive;
             # only when every stored run is pending does the oldest one go.
+            # Runs whose approval is in flight are never evicted.
+            candidates = [rid for rid in _RUNS if rid not in _APPROVING]
+            if not candidates:
+                break
             victim = next(
-                (rid for rid, run in _RUNS.items() if run.status != "awaiting_approval"),
-                next(iter(_RUNS)),
+                (rid for rid in candidates if _RUNS[rid].status != "awaiting_approval"),
+                candidates[0],
             )
             del _RUNS[victim]
 
